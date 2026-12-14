@@ -124,3 +124,12 @@ async def test_options(hass, entry):
     assert (await flow.async_step_init())["reason"] == "uncertain"
     await entry.runtime_data.keys.async_save({"stage": "ready"})
     assert (await flow.async_step_init())["step_id"] == "manage"
+
+
+async def test_silent_storage_error(hass, entry):
+    rt = Runtime(hass, entry)
+    with (
+        patch.object(rt.keys, "async_save", AsyncMock()),
+        pytest.raises(OSError, match="persisted"),
+    ):
+        await rt.save_owner({"stage": "pairing"})

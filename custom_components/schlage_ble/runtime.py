@@ -46,6 +46,16 @@ async def connect(hass, address):
         await client.disconnect()
 
 
+async def save_verified(hass, store, data):
+    """Store logs some write errors internally. Read through a separate handle."""
+    await store.async_save(data)
+    if (
+        await Store(hass, 1, store.key, private=True, atomic_writes=True).async_load()
+        != data
+    ):
+        raise OSError("Sense checkpoint was not persisted")
+
+
 class Runtime(DataUpdateCoordinator):
     loaded = False
 
@@ -84,10 +94,13 @@ class Runtime(DataUpdateCoordinator):
     async def ready(self):
         return (await self.keys.async_load() or {}).get("stage") == "ready"
 
+    async def save_owner(self, data):
+        await save_verified(self.hass, self.keys, data)
+
     async def setup_owner(self, code):
         async with self.gate:
             await commission(
-                self.connect, self.keys.async_save, await self.keys.async_load(), code
+                self.connect, self.save_owner, await self.keys.async_load(), code
             )
 
     @asynccontextmanager
@@ -156,10 +169,10 @@ class Runtime(DataUpdateCoordinator):
                 self.refresh_names = True
         journal["rows"] = journal["rows"][-2000:]
         if journal["pending"]:
-            await self.history.async_save(journal)
+            await save_verified(self.hass, self.history, journal)
             for row in journal["pending"]:
                 self.hass.bus.async_fire("schlage_ble_activity", dict(row))
-            await self.history.async_save({**journal, "pending": []})
+            await save_verified(self.hass, self.history, {**journal, "pending": []})
         if journal["rows"]:
             self.last = journal["rows"][-1]
 

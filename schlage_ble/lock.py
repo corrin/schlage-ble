@@ -102,17 +102,17 @@ class Lock:
         check(type(locked) is bool)
         async with self._gate:
             before = await self._state()
+            check(before.locked is not None and not before.jammed)
             if before.locked is locked:
                 return before
-            check(before.locked is not None and not before.jammed)
             await self._save(1, 0, int(locked))
             for _ in range(5):
                 await asyncio.sleep(1)
                 state = await self._state()
-                if state.locked is locked:
-                    return state
                 if state.jammed:
                     break
+                if state.locked is locked:
+                    return state
             raise ProtocolError("Bolt position unverified")
 
     async def setting(self, name):

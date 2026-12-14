@@ -131,3 +131,11 @@ async def test_wrong_pin_length():
     with pytest.raises(ProtocolError):
         await Lock(s).change("add", "Guest", "0000")
     s.rpc.assert_awaited_once()
+
+
+async def test_jammed():
+    session = AsyncMock()
+    session.rpc.return_value = {1: {0: {0: {1: {0: 2}}}}}
+    with pytest.raises(ProtocolError):
+        await Lock(session).set_locked(True)
+    session.rpc.assert_awaited_once_with(6, 3)
