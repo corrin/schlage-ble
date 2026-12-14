@@ -131,6 +131,10 @@ class Runtime(DataUpdateCoordinator):
         )
         if inventory["address"] != self.address:
             raise ValueError
+        if "auto_lock_seconds" in inventory:
+            seconds = inventory["auto_lock_seconds"]
+            if type(seconds) is not int or seconds not in (15, 30, 60, 120, 240):
+                raise ValueError
         async with self.locked_session() as lock:
             self.refresh_names = True
             await restore(
@@ -138,6 +142,10 @@ class Runtime(DataUpdateCoordinator):
                 inventory["access_codes"],
                 remove_defaults=inventory["remove_defaults"],
             )
+            if "auto_lock_seconds" in inventory:
+                seconds = inventory["auto_lock_seconds"]
+                if await lock.setting("auto_lock") != seconds:
+                    await lock.set_auto_lock(seconds)
         await self.hass.async_add_executor_job(path.unlink)
         await self.async_request_refresh()
 

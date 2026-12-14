@@ -139,3 +139,17 @@ async def test_jammed():
     with pytest.raises(ProtocolError):
         await Lock(session).set_locked(True)
     session.rpc.assert_awaited_once_with(6, 3)
+
+
+@pytest.mark.parametrize("readback", [240, 0])
+async def test_relock_readback(readback):
+    session = AsyncMock()
+    session.rpc.side_effect = [{}, {17: readback}]
+    lock = Lock(session)
+    if readback == 240:
+        await lock.set_auto_lock(240)
+    else:
+        with pytest.raises(ProtocolError):
+            await lock.set_auto_lock(240)
+    assert session.rpc.await_count == 2
+    assert session.rpc.await_args_list[0].args[2][2][0] == 240

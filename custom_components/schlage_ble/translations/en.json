@@ -30,7 +30,7 @@
       },
       "manage": {
         "title": "Manage keypad access",
-        "description": "Use the exact name and four digits. Restore reads the private recovery file and removes only the defaults specified in that file after user codes are verified.",
+        "description": "Use the exact name and four digits. Restore reads the private recovery file and removes only the defaults specified in that file after user codes are verified. Restore also applies the automatic relock delay if specified in the file.",
         "data": {
           "action": "Action",
           "name": "Code name",

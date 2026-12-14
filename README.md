@@ -18,7 +18,7 @@ Private local storage keeps up to 2,000 recent history records. Pending deliveri
 
 The Configure dialog accepts a name and four-digit PIN for verify, add, enable, disable and revoke. Changes require readback. Scheduled codes and removing the last unrestricted active code are unsupported. Check actual keypad operation before relying on changes.
 
-Restore requires a private file at `.storage/schlage_ble.<entry_id>.restore.json` with the matching `address`, a list of `access_codes` (name, four-digit string code, boolean enabled), and an explicit list of `remove_defaults` PIN strings. An empty list allows no deletions. Unknown rows or conflicts stop restoration. Each replacement is read back before any listed default is removed. Successful restoration deletes the input file. A failed run may leave partial changes and the file in place. No backup PINs belong in this repository.
+Restore requires a private file at `.storage/schlage_ble.<entry_id>.restore.json` with the matching `address`, a list of `access_codes` (name, four-digit string code, boolean enabled), and an explicit list of `remove_defaults` PIN strings. An empty list allows no deletions. Unknown rows or conflicts stop restoration. Each replacement is read back before any listed default is removed. An optional `auto_lock_seconds` value of 15, 30, 60, 120 or 240 restores the automatic relock delay after the code list is verified. Successful restoration deletes the input file. A failed run may leave partial changes and the file in place. No backup PINs belong in this repository.
 
 ## Development
 

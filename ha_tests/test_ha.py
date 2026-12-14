@@ -133,3 +133,44 @@ async def test_silent_storage_error(hass, entry):
         pytest.raises(OSError, match="persisted"),
     ):
         await rt.save_owner({"stage": "pairing"})
+
+
+@pytest.mark.parametrize("delay", [240, 0])
+async def test_restore_delay(hass, entry, tmp_path, delay):
+    import json
+
+    rt = Runtime(hass, entry)
+    lock = AsyncMock()
+    lock.setting.return_value = 0
+
+    @asynccontextmanager
+    async def session():
+        yield lock
+
+    path = tmp_path / "restore.json"
+    path.write_text(
+        json.dumps(
+            {
+                "address": rt.address,
+                "access_codes": [],
+                "remove_defaults": [],
+                "auto_lock_seconds": delay,
+            }
+        )
+    )
+    with (
+        patch.object(type(hass.config), "path", return_value=str(path)),
+        patch.object(rt, "locked_session", session),
+        patch.object(rt, "async_request_refresh", AsyncMock()),
+        patch("custom_components.schlage_ble.runtime.restore", AsyncMock()) as apply,
+    ):
+        if delay:
+            await rt.restore()
+            apply.assert_awaited_once()
+            lock.set_auto_lock.assert_awaited_once_with(delay)
+            assert not path.exists()
+        else:
+            with pytest.raises(ValueError):
+                await rt.restore()
+            apply.assert_not_called()
+            assert path.exists()
