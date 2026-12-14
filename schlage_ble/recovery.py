@@ -1,0 +1,91 @@
+"""Explicit, resumable owner setup and access list reconciliation."""
+
+import re
+
+from .lock import Lock
+from .session import Owner, Session, check, pair
+
+
+def owner(record):
+    return Owner(bytes.fromhex(record["cat"]), bytes.fromhex(record["sat"]))
+
+
+async def commission(connect, save, record, programming_code=None):
+    """Caller serializes operations and reloads the durable record on every retry."""
+    if record is None:
+        check(
+            isinstance(programming_code, str)
+            and re.fullmatch("[0-9]{6}", programming_code)
+        )
+        async with connect() as link:
+            await save({"stage": "pairing"})
+            keys = await pair(link, programming_code)
+            record = {"stage": "paired", "cat": keys.cat.hex(), "sat": keys.sat.hex()}
+            await save(record)
+    check(record["stage"] in ("paired", "ready"))
+    async with connect() as link:
+        session = Session(link)
+        await session.authenticate(owner(record))
+        if record["stage"] == "paired":
+            await save({**record, "stage": "claiming"})
+            await session.claim()
+            await save({**record, "stage": "ready"})
+        return await Lock(session).state()
+
+
+def validate(entries):
+    check(isinstance(entries, list) and 0 < len(entries) <= 30)
+    names = set()
+    pins = set()
+    result = []
+    for item in entries:
+        name, pin, enabled = item["name"], item["code"], item["enabled"]
+        check(
+            isinstance(name, str)
+            and name.isprintable()
+            and name.strip() == name
+            and 0 < len(name.encode()) <= 32
+        )
+        check(
+            isinstance(pin, str)
+            and re.fullmatch("[0-9]{4}", pin)
+            and type(enabled) is bool
+        )
+        check(name.casefold() not in names and pin not in pins)
+        names.add(name.casefold())
+        pins.add(pin)
+        result.append((name, pin, not enabled))
+    check(any(not disabled for _, _, disabled in result))
+    return sorted(result, key=lambda row: row[2])
+
+
+async def restore(lock, entries, *, remove_defaults=()):
+    """Only replace explicitly identified defaults after verifying all replacements."""
+    target = validate(entries)
+
+    async def snapshot():
+        rows = await lock.codes()
+        check(all(not row.restricted for row in rows))
+        return {(row.name, row.digits, row.disabled) for row in rows}
+
+    current = await snapshot()
+    defaults = set(remove_defaults)
+    check(
+        all(isinstance(pin, str) and re.fullmatch("[0-9]{4}", pin) for pin in defaults)
+    )
+    check(not defaults.intersection(pin for _, pin, _ in target))
+    extra = current - set(target)
+    check(all(pin in defaults for _, pin, _ in extra))
+    check(len(extra) + len(target) <= 30)
+    check(
+        not {name.casefold() for name, _, _ in extra}.intersection(
+            name.casefold() for name, _, _ in target
+        )
+    )
+    for row in target:
+        if row not in current:
+            await lock.change("add", *row)
+    check(await snapshot() == set(target) | extra)
+    for name, pin, _ in extra:
+        await lock.change("revoke", name, pin)
+    check(await snapshot() == set(target))

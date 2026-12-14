@@ -1,0 +1,18 @@
+{
+  "domain": "schlage_ble",
+  "name": "Schlage Sense Bluetooth",
+  "version": "0.1.0",
+  "config_flow": true,
+  "dependencies": [
+    "bluetooth"
+  ],
+  "documentation": "https://github.com/corrin/schlage-ble",
+  "codeowners": [
+    "@corrin"
+  ],
+  "iot_class": "local_polling",
+  "requirements": [
+    "pycryptodome==3.23.0",
+    "cbor2==6.3.0"
+  ]
+}
