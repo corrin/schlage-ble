@@ -26,6 +26,20 @@ class Code:
 
 
 @dataclass(frozen=True)
+class KeypadUser:
+    """A keypad entry suitable for an administrator's user list."""
+
+    uid: str
+    name: str = field(repr=False)
+    disabled: bool
+    restricted: bool
+
+    @classmethod
+    def from_code(cls, code: Code):
+        return cls(code.uid.hex(), code.name, code.disabled, code.restricted)
+
+
+@dataclass(frozen=True)
 class Event:
     timestamp: int
     kind: int
@@ -149,6 +163,35 @@ class Lock:
         async with self._gate:
             return await self._codes()
 
+    async def keypad_users(self) -> list[KeypadUser]:
+        """Read the current entries without returning their PINs."""
+        return [KeypadUser.from_code(code) for code in await self.codes()]
+
+    async def revoke_user(self, user: KeypadUser) -> None:
+        """Resolve a selection against a fresh read before deleting by PIN."""
+        async with self._gate:
+            check((await self.session.rpc(8, 4, {0: 5, 1: 15}))[17] == 4)
+            codes = await self._codes()
+            for code in codes:
+                if code.uid.hex() == user.uid:
+                    check(KeypadUser.from_code(code) == user)
+                    await self._revoke(codes, code)
+                    return
+            raise ProtocolError("Keypad entry no longer present")
+
+    @staticmethod
+    def _check_removal(codes: list[Code], found: Code) -> None:
+        check(not found.restricted)
+        if not found.disabled:
+            check(
+                any(c != found and not c.disabled and not c.restricted for c in codes)
+            )
+
+    async def _revoke(self, codes: list[Code], found: Code) -> None:
+        self._check_removal(codes, found)
+        await self.session.rpc(8, 2, {0: 4, 1: 1, 2: {2: int(found.digits)}})
+        check(set(await self._codes()) == set(codes) - {found})
+
     async def change(self, operation, name, digits, disabled=False):
         check(operation in {"add", "disable", "enable", "revoke", "verify"})
         check(
@@ -174,33 +217,25 @@ class Lock:
                 return
             if found and operation != "revoke" and found.disabled == blocked:
                 return
-            if found:
-                check(not found.restricted)
-                if not found.disabled and (blocked or operation == "revoke"):
-                    check(
-                        any(
-                            c != found and not c.disabled and not c.restricted
-                            for c in codes
-                        )
-                    )
             if operation == "revoke":
-                await self.session.rpc(8, 2, {0: 4, 1: 1, 2: {2: int(digits)}})
-            else:
-                check(found or len(codes) < 30)
-                identifier = found.uid if found else uuid4().bytes
-                await self.session.rpc(
-                    8,
-                    3,
-                    {
-                        0: 4,
-                        1: 4 if found else 0,
-                        2: {0: identifier, 1: name, 2: int(digits), 5: int(blocked)},
-                    },
-                )
+                await self._revoke(codes, found)
+                return
+            if found:
+                self._check_removal(codes, found)
+            check(found or len(codes) < 30)
+            identifier = found.uid if found else uuid4().bytes
+            await self.session.rpc(
+                8,
+                3,
+                {
+                    0: 4,
+                    1: 4 if found else 0,
+                    2: {0: identifier, 1: name, 2: int(digits), 5: int(blocked)},
+                },
+            )
             after = await self._codes()
             expected = [c for c in codes if c != found]
-            if operation != "revoke":
-                expected.append(Code(identifier, name, digits, blocked))
+            expected.append(Code(identifier, name, digits, blocked))
             check(set(expected) == set(after))
 
     async def read_history(self, commit, limit=8):
