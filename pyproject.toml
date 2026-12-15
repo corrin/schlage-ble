@@ -1,12 +1,19 @@
 [build-system]
-requires=["setuptools>=68"]
+requires=["setuptools>=77"]
 build-backend="setuptools.build_meta"
 
 [project]
 name="schlage-ble"
 version="0.1.0"
 requires-python=">=3.12"
-dependencies=["bleak>=1.0","pycryptodome>=3.21","cbor2>=6.0"]
+dependencies=["bleak>=1.0","pycryptodome>=3.21","cbor2>=5.9"]
+
+description = "Local Bluetooth client for Schlage Sense deadbolts"
+license = "MIT"
+license-files = ["LICENSE"]
+
+[project.urls]
+Source = "https://github.com/corrin/schlage-ble"
 
 [tool.pytest.ini_options]
 testpaths=["tests"]

@@ -1,0 +1,1 @@
+include tests/pair.json tests/sense_fixtures.json

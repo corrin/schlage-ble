@@ -9,7 +9,7 @@ import time
 from dataclasses import dataclass
 from hashlib import sha256
 
-from cbor2 import CBORDecoder, dumps
+from cbor2 import dumps
 from Crypto.Cipher import AES
 from Crypto.Hash import SHA256
 from Crypto.Protocol.KDF import HKDF
@@ -26,12 +26,50 @@ def check(value):
         raise ProtocolError("Invalid protocol response")
 
 
+def _take(stream, size):
+    check(size <= 2048)
+    data = stream.read(size)
+    check(len(data) == size)
+    return data
+
+
+def _read(stream, depth):
+    """Read the definite-length uWeave subset. Map keys are unsigned integers."""
+    check(depth > 0)
+    major, value = divmod(_take(stream, 1)[0], 32)
+    if major == 7:
+        check(value in (20, 21, 22))
+        return {20: False, 21: True, 22: None}[value]
+    check(value <= 27)
+    if value >= 24:
+        value = int.from_bytes(_take(stream, 1 << (value - 24)))
+    if major == 0:
+        return value
+    if major == 1:
+        return -1 - value
+    if major == 2:
+        return _take(stream, value)
+    if major == 3:
+        try:
+            return _take(stream, value).decode()
+        except UnicodeDecodeError:
+            raise ProtocolError("Invalid text") from None
+    check(value <= 64)
+    if major == 4:
+        return [_read(stream, depth - 1) for _ in range(value)]
+    check(major == 5)
+    result = {}
+    for _ in range(value):
+        key = _read(stream, depth - 1)
+        check(type(key) is int and key >= 0 and key not in result)
+        result[key] = _read(stream, depth - 1)
+    return result
+
+
 def decode(raw):
+    check(isinstance(raw, bytes) and len(raw) <= 2048)
     stream = io.BytesIO(raw)
-    decoder = CBORDecoder(
-        stream, max_depth=10, allow_duplicate_keys=False, allow_indefinite=False
-    )
-    result = decoder.decode()
+    result = _read(stream, 10)
     check(not stream.read())
     return result
 
@@ -64,9 +102,10 @@ def commitment(peer, code, private):
 
 def parse_token(token):
     check(isinstance(token, bytes) and 0 < len(token) <= 512)
-    stream = io.BytesIO(decode(token))
-    reader = CBORDecoder(stream, max_depth=4, allow_indefinite=False)
-    rules, tag = reader.decode(), reader.decode()
+    body = decode(token)
+    check(isinstance(body, bytes))
+    stream = io.BytesIO(body)
+    rules, tag = _read(stream, 4), _read(stream, 4)
     check(
         isinstance(rules, list)
         and len(rules) <= 16
