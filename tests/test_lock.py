@@ -153,3 +153,50 @@ async def test_relock_readback(readback):
             await lock.set_auto_lock(240)
     assert session.rpc.await_count == 2
     assert session.rpc.await_args_list[0].args[2][2][0] == 240
+
+
+async def test_revoke_by_identity():
+    sim = Sim()
+    lock = Lock(sim)
+    await lock.change("add", "Guest", "0021", True)
+    (user,) = await lock.keypad_users()
+    assert set(vars(user)) == {"uid", "name", "disabled", "restricted"}
+    assert user.name == "Guest" and user.disabled
+    assert user.uid == sim.rows[0][0].hex()
+    await lock.revoke_user(user)
+    assert sim.writes[-1] == {0: 4, 1: 1, 2: {2: 21}}
+    assert await lock.keypad_users() == []
+
+
+@pytest.mark.parametrize("change", [{0: b"x" * 16}, {1: "New"}, {5: 0}, {6: 1}])
+async def test_stale_selection(change):
+    sim = Sim()
+    lock = Lock(sim)
+    await lock.change("add", "Guest", "0021", True)
+    (user,) = await lock.keypad_users()
+    sim.rows[0].update(change)
+    with pytest.raises(ProtocolError):
+        await lock.revoke_user(user)
+    assert len(sim.writes) == 1
+
+
+async def test_revoke_last_active_user():
+    sim = Sim()
+    lock = Lock(sim)
+    await lock.change("add", "Owner", "0021")
+    (user,) = await lock.keypad_users()
+    with pytest.raises(ProtocolError):
+        await lock.revoke_user(user)
+    assert len(sim.writes) == 1
+
+
+async def test_revoke_must_be_read_back():
+    session = AsyncMock()
+    row = {0: b"x" * 16, 1: "Guest", 2: 21, 5: 1}
+    scan = [{17: 1}, {17: row}]
+    session.rpc.side_effect = [*scan, {17: 4}, *scan, {}, *scan]
+    lock = Lock(session)
+    (user,) = await lock.keypad_users()
+    with pytest.raises(ProtocolError):
+        await lock.revoke_user(user)
+    assert session.rpc.await_count == 8
