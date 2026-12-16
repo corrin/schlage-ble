@@ -126,7 +126,7 @@ class Owner:
 
 
 class Declined(ProtocolError):
-    def __init__(self, code):
+    def __init__(self, code: int) -> None:
         self.code = code
         super().__init__(f"Lock declined request ({code})")
 
@@ -169,7 +169,7 @@ class Session:
         self._lock = asyncio.Lock()
         self._started = False
 
-    async def authenticate(self, owner: Owner):
+    async def authenticate(self, owner: Owner) -> None:
         check(not self._started)
         self._started = True
         client = secrets.token_bytes(12)

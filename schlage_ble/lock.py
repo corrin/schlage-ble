@@ -90,7 +90,7 @@ class Lock:
         self.session = session
         self._gate = asyncio.Lock()
 
-    async def _state(self):
+    async def _state(self) -> State:
         attrs = (await self.session.rpc(6, 3))[1][0][0][1]
         bolt = attrs.get(0)
         check(type(bolt) is int)
@@ -103,7 +103,7 @@ class Lock:
             battery,
         )
 
-    async def state(self):
+    async def state(self) -> State:
         async with self._gate:
             return await self._state()
 
@@ -112,7 +112,7 @@ class Lock:
             8, 7, {0: trait, 1: key, 2: {0: value, 1: b"schlage-ble-home"}}
         )
 
-    async def set_locked(self, locked: bool):
+    async def set_locked(self, locked: bool) -> State:
         check(type(locked) is bool)
         async with self._gate:
             before = await self._state()
@@ -192,7 +192,9 @@ class Lock:
         await self.session.rpc(8, 2, {0: 4, 1: 1, 2: {2: int(found.digits)}})
         check(set(await self._codes()) == set(codes) - {found})
 
-    async def change(self, operation, name, digits, disabled=False):
+    async def change(
+        self, operation: str, name: str, digits: str, disabled: bool = False
+    ) -> None:
         check(operation in {"add", "disable", "enable", "revoke", "verify"})
         check(
             isinstance(name, str)

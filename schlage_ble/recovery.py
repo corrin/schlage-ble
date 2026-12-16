@@ -2,15 +2,24 @@
 
 import re
 
-from .lock import Lock
+from collections.abc import Awaitable, Callable
+from contextlib import AbstractAsyncContextManager
+
+from .lock import Lock, State
+from .transport import Link
 from .session import Owner, Session, check, pair
 
 
-def owner(record):
+def owner(record: dict[str, str]) -> Owner:
     return Owner(bytes.fromhex(record["cat"]), bytes.fromhex(record["sat"]))
 
 
-async def commission(connect, save, record, programming_code=None):
+async def commission(
+    connect: Callable[[], AbstractAsyncContextManager[Link]],
+    save: Callable[[dict[str, str]], Awaitable[None]],
+    record: dict[str, str] | None,
+    programming_code: str | None = None,
+) -> State:
     """Caller serializes operations and reloads the durable record on every retry."""
     if record is None:
         check(
