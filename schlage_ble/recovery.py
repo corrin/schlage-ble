@@ -1,13 +1,13 @@
 """Explicit, resumable owner setup and access list reconciliation."""
 
 import re
-
 from collections.abc import Awaitable, Callable
 from contextlib import AbstractAsyncContextManager
+from functools import partial
 
 from .lock import Lock, State
-from .transport import Link
 from .session import Owner, Session, check, pair
+from .transport import Link
 
 
 def owner(record: dict[str, str]) -> Owner:
@@ -27,8 +27,11 @@ async def commission(
             and re.fullmatch("[0-9]{6}", programming_code)
         )
         async with connect() as link:
-            await save({"stage": "pairing"})
-            keys = await pair(link, programming_code)
+            keys = await pair(
+                link,
+                programming_code,
+                before_confirm=partial(save, {"stage": "pairing"}),
+            )
             record = {"stage": "paired", "cat": keys.cat.hex(), "sat": keys.sat.hex()}
             await save(record)
     check(record["stage"] in ("paired", "ready"))

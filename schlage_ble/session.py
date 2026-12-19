@@ -6,6 +6,7 @@ import io
 import re
 import secrets
 import time
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from hashlib import sha256
 
@@ -142,7 +143,12 @@ def result(raw, expected):
     return msg[17]
 
 
-async def pair(link: Link, programming_code: str):
+async def pair(
+    link: Link,
+    programming_code: str,
+    *,
+    before_confirm: Callable[[], Awaitable[None]] | None = None,
+) -> Owner:
     """Perform one explicit owner pairing. Persist the result before reconnecting."""
     if not re.fullmatch("[0-9]{6}", programming_code):
         raise ValueError("Invalid programming code format")
@@ -151,12 +157,11 @@ async def pair(link: Link, programming_code: str):
     check(type(start[0]) is int and 0 <= start[0] <= 0xFFFFFFFF)
     public, key = commitment(start[1], programming_code, ECC.generate(curve="P-224"))
     clock = crypt(key, b"\0", dumps({0: int(time.time())}))
-    reply = result(
-        await link.exchange(
-            dumps({1: 3, 2: 3, 16: {0: start[0], 1: public, 2: clock}})
-        ),
-        3,
-    )
+    confirm = dumps({1: 3, 2: 3, 16: {0: start[0], 1: public, 2: clock}})
+    # A lost confirmation reply can strand the owner credentials on the lock.
+    if before_confirm is not None:
+        await before_confirm()
+    reply = result(await link.exchange(confirm), 3)
     tokens = decode(crypt(key, b"\1", reply[0], opening=True))
     return Owner(tokens[0], tokens[1])
 
