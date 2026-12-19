@@ -1,7 +1,8 @@
 # schlage-ble
 
-Async Python port of [schlage-uweave](https://github.com/huguesb/schlage-uweave),
-tested on the Schlage Sense BE479. See the [upstream protocol specification](https://github.com/huguesb/schlage-uweave/blob/main/PROTOCOL.md).
+A Python port of the Go library [schlage-uweave](https://github.com/huguesb/schlage-uweave)
+to support the Sense BE479 in Home Assistant's Schlage integration.
+See the [upstream protocol specification](https://github.com/huguesb/schlage-uweave/blob/main/PROTOCOL.md).
 
 ## Usage
 
