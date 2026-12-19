@@ -4,6 +4,9 @@ An asynchronous Python client for Schlage Sense deadbolts, based on
 [schlage-uweave](https://github.com/huguesb/schlage-uweave) under the MIT
 license. This project is independent of Schlage and Home Assistant.
 
+The [upstream protocol notes](https://github.com/huguesb/schlage-uweave/blob/bc0f676e470fd7a1b999a7e453cb31f18b6763ce/PROTOCOL.md)
+describe the BE459. The BE479 client uses 20-byte uWeave frames over Bleak.
+
 The caller provides a connected Bleak client and durable private storage for
 the pairing record. Keep the programming code, owner credentials and keypad
 PINs out of logs. Pair only an unpaired lock with physical access to the door.
@@ -20,9 +23,9 @@ with the [six-digit programming code](https://www.schlage.com/content/dam/sch-us
 
 ## Recovery
 
-Use `recovery.commission` with the saved record on reconnect. A failure before
-confirmation allows a fresh attempt. If confirmation or the ownership claim
-is interrupted, preserve the record and establish ownership before retrying.
+Pass the saved record to `recovery.commission`. It resumes from `paired` or
+`ready`. If a disconnect leaves `pairing` or `claiming`, verify ownership before
+retrying. The lock may have accepted the request.
 
 Read the bolt position after each command. An unknown position cannot establish
 whether the door is secure. Keypad reads return masked identities through

@@ -1,3 +1,4 @@
+import asyncio
 from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock, patch
 
@@ -16,8 +17,16 @@ async def connect():
     yield object()
 
 
-async def test_checkpoint():
-    save = AsyncMock()
+@pytest.mark.parametrize("cancel_at", [None, "paired", "ready"])
+async def test_checkpoint(cancel_at):
+    records = []
+
+    async def save(data):
+        if data["stage"] == cancel_at:
+            task.cancel()
+            await asyncio.sleep(0)
+        records.append(data)
+
     session = AsyncMock()
     session.rpc.side_effect = [{0: b"claim"}, {}, {1: {0: {0: {1: {0: 1}}}}}]
     from schlage_ble.session import Session
@@ -32,8 +41,14 @@ async def test_checkpoint():
         patch("schlage_ble.recovery.pair", side_effect=confirm) as pair,
         patch("schlage_ble.recovery.Session", return_value=session),
     ):
-        assert (await commission(connect, save, None, "123456")).locked
-        records = [c.args[0] for c in save.await_args_list]
+        task = asyncio.create_task(commission(connect, save, None, "123456"))
+        if cancel_at:
+            with pytest.raises(asyncio.CancelledError):
+                await task
+            assert records[-1]["stage"] == cancel_at
+            assert (await commission(connect, save, records[-1])).locked
+        else:
+            assert (await task).locked
         assert [r["stage"] for r in records] == [
             "pairing",
             "paired",
