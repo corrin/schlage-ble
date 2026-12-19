@@ -164,6 +164,18 @@ async def test_relock_readback(readback):
     assert session.rpc.await_args_list[0].args[2][2][0] == 240
 
 
+async def test_add_conflicts():
+    sim = Sim()
+    lock = Lock(sim)
+    await lock.change("add", "Guest", "0021")
+    with pytest.raises(ProtocolError):
+        await lock.change("add", "guest", "0022")
+    sim.rows[0][6] = 1
+    with pytest.raises(ProtocolError):
+        await lock.change("add", "Guest", "0021")
+    assert len(sim.writes) == 1
+
+
 async def test_revoke_by_identity():
     sim = Sim()
     lock = Lock(sim)

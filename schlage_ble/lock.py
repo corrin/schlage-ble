@@ -210,7 +210,11 @@ class Lock:
         async with self._gate:
             check((await self.session.rpc(8, 4, {0: 5, 1: 15}))[17] == 4)
             codes = await self._codes()
-            matches = [c for c in codes if c.name == name or c.digits == digits]
+            matches = [
+                c
+                for c in codes
+                if c.name.casefold() == name.casefold() or c.digits == digits
+            ]
             check(all(c.name == name and c.digits == digits for c in matches))
             found = matches[0] if matches else None
             if operation != "add":
@@ -219,7 +223,7 @@ class Lock:
                 operation in {"verify", "add"} and disabled
             )
             if operation in {"add", "verify"} and found:
-                check(found.disabled == blocked)
+                check(not found.restricted and found.disabled == blocked)
                 return
             if found and operation != "revoke" and found.disabled == blocked:
                 return
