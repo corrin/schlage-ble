@@ -1,5 +1,6 @@
 """Explicit, resumable owner setup and access list reconciliation."""
 
+import asyncio
 import re
 from collections.abc import Awaitable, Callable
 from contextlib import AbstractAsyncContextManager
@@ -21,6 +22,32 @@ async def commission(
     programming_code: str | None = None,
 ) -> State:
     """Caller serializes operations and reloads the durable record on every retry."""
+    # Finish an outstanding ownership change before releasing the Bluetooth link.
+    committing = cancelled = False
+
+    async def checkpoint(data):
+        nonlocal committing
+        committing = True
+        await save(data)
+        if data["stage"] in ("paired", "ready"):
+            committing = False
+            if cancelled:
+                raise asyncio.CancelledError
+
+    task = asyncio.create_task(
+        _commission(connect, checkpoint, record, programming_code)
+    )
+    while not task.done():
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            cancelled = True
+            if not committing:
+                task.cancel()
+    return task.result()
+
+
+async def _commission(connect, save, record, programming_code):
     if record is None:
         check(
             isinstance(programming_code, str)
