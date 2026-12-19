@@ -74,8 +74,12 @@ def parse_code(item):
         and 0 <= item[2] <= 9999
     )
     check(type(item[5]) is int and item[5] in (0, 1))
+    # BE479 represents all seven days from 00:00 through 23:59 explicitly.
+    schedule = item.keys() & {3, 4}
+    all_day = item.get(3) == bytes.fromhex("0000173b7f") and item.get(4) == bytes(5)
     restricted = (
-        bool(item.keys() - {0, 1, 2, 5, 6, 7, 10})
+        bool(schedule and not all_day)
+        or bool(item.keys() - {0, 1, 2, 3, 4, 5, 6, 7, 10})
         or item.get(6, 0) != 0
         or item.get(7, 0xFFFFFFFF) != 0xFFFFFFFF
     )

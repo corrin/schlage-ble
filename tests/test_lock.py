@@ -3,8 +3,17 @@ from unittest.mock import AsyncMock
 import pytest
 from test_session import F, connected
 
-from schlage_ble.lock import Lock
+from schlage_ble.lock import Lock, parse_code
 from schlage_ble.transport import Link, ProtocolError
+
+
+def test_explicit_all_day_schedule():
+    entry = {0: bytes(range(16)), 1: "Guest", 2: 1234, 5: 0}
+    full = {3: bytes.fromhex("0000173b7f"), 4: bytes(5)}
+    assert parse_code(entry | full) == parse_code(entry)
+    for change in ({3: bytes.fromhex("0000173b3f")}, {4: bytes([1])}, {6: 1}, {8: 0}):
+        assert parse_code(entry | full | change).restricted
+    assert parse_code(entry | {3: full[3]}).restricted
 
 
 async def test_six():
