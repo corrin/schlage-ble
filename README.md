@@ -8,6 +8,16 @@ The caller provides a connected Bleak client and durable private storage for
 the pairing record. Keep the programming code, owner credentials and keypad
 PINs out of logs. Pair only an unpaired lock with physical access to the door.
 
+## Pair a Schlage Sense BE479
+
+Keep the door open and have the mechanical key handy. Prepare the client
+with the six-digit programming code before starting the pairing window.
+
+1. Tap the outside Schlage button and enter the programming code.
+2. When the orange light flashes, press **0**.
+3. As soon as the light turns solid orange, call `recovery.commission`
+   with `record=None` and the programming code.
+
 ## Recovery
 
 Use `recovery.commission` with the saved record on reconnect. A failure before
