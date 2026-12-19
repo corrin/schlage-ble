@@ -3,10 +3,11 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 from test_lock import Sim
-from test_session import OWNER
+from test_session import OWNER, P
 
 from schlage_ble.lock import Lock
 from schlage_ble.recovery import commission, restore
+from schlage_ble.session import Declined, dumps
 from schlage_ble.transport import ProtocolError
 
 
@@ -22,8 +23,13 @@ async def test_checkpoint():
     from schlage_ble.session import Session
 
     session.claim = lambda: Session.claim(session)
+
+    async def confirm(link, programming_code, *, before_confirm):
+        await before_confirm()
+        return OWNER
+
     with (
-        patch("schlage_ble.recovery.pair", return_value=OWNER) as pair,
+        patch("schlage_ble.recovery.pair", side_effect=confirm) as pair,
         patch("schlage_ble.recovery.Session", return_value=session),
     ):
         assert (await commission(connect, save, None, "123456")).locked
@@ -41,6 +47,38 @@ async def test_checkpoint():
         pair.assert_awaited_once()
 
 
+async def test_pairing_checkpoint():
+    link = AsyncMock()
+    save = AsyncMock()
+
+    @asynccontextmanager
+    async def radio():
+        yield link
+
+    link.open.side_effect = TimeoutError
+    with pytest.raises(TimeoutError):
+        await commission(radio, save, None, "123456")
+    save.assert_not_awaited()
+
+    link.open.side_effect = None
+    link.exchange.return_value = dumps({2: 1, 3: {4: 145}})
+    with pytest.raises(Declined):
+        await commission(radio, save, None, "123456")
+    save.assert_not_awaited()
+
+    async def respond(packet):
+        if packet == dumps({1: 2, 2: 1, 16: {0: 1, 1: 0}}):
+            save.assert_not_awaited()
+            return dumps({2: 1, 17: {0: 7, 1: P["peer"]}})
+        save.assert_awaited_once_with({"stage": "pairing"})
+        raise TimeoutError
+
+    link.exchange.side_effect = respond
+    with pytest.raises(TimeoutError):
+        await commission(radio, save, None, "123456")
+    save.assert_awaited_once_with({"stage": "pairing"})
+
+
 async def test_restore():
     sim = Sim()
     lock = Lock(sim)
@@ -54,6 +92,17 @@ async def test_restore():
     with pytest.raises(ProtocolError):
         await restore(lock, users[1:])
     assert len(sim.writes) == 2
+
+
+async def test_restore_case_variants():
+    sim = Sim()
+    sim.rows = [
+        {0: bytes([n]) * 16, 1: name, 2: n, 5: 0}
+        for n, name in enumerate(("Guest", "guest"), 1)
+    ]
+    users = [{"name": "Resident", "code": "0501", "enabled": True}]
+    await restore(Lock(sim), users, remove_defaults=["0001", "0002"])
+    assert [row[1] for row in sim.rows] == ["Resident"]
 
 
 async def test_defaults_last():

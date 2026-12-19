@@ -1,16 +1,25 @@
 """Explicit, resumable owner setup and access list reconciliation."""
 
 import re
+from collections.abc import Awaitable, Callable
+from contextlib import AbstractAsyncContextManager
+from functools import partial
 
-from .lock import Lock
+from .lock import Lock, State
 from .session import Owner, Session, check, pair
+from .transport import Link
 
 
-def owner(record):
+def owner(record: dict[str, str]) -> Owner:
     return Owner(bytes.fromhex(record["cat"]), bytes.fromhex(record["sat"]))
 
 
-async def commission(connect, save, record, programming_code=None):
+async def commission(
+    connect: Callable[[], AbstractAsyncContextManager[Link]],
+    save: Callable[[dict[str, str]], Awaitable[None]],
+    record: dict[str, str] | None,
+    programming_code: str | None = None,
+) -> State:
     """Caller serializes operations and reloads the durable record on every retry."""
     if record is None:
         check(
@@ -18,8 +27,11 @@ async def commission(connect, save, record, programming_code=None):
             and re.fullmatch("[0-9]{6}", programming_code)
         )
         async with connect() as link:
-            await save({"stage": "pairing"})
-            keys = await pair(link, programming_code)
+            keys = await pair(
+                link,
+                programming_code,
+                before_confirm=partial(save, {"stage": "pairing"}),
+            )
             record = {"stage": "paired", "cat": keys.cat.hex(), "sat": keys.sat.hex()}
             await save(record)
     check(record["stage"] in ("paired", "ready"))

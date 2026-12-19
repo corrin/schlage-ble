@@ -6,10 +6,11 @@ import io
 import re
 import secrets
 import time
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from hashlib import sha256
 
-from cbor2 import CBORDecoder, dumps
+from cbor2 import dumps
 from Crypto.Cipher import AES
 from Crypto.Hash import SHA256
 from Crypto.Protocol.KDF import HKDF
@@ -26,12 +27,50 @@ def check(value):
         raise ProtocolError("Invalid protocol response")
 
 
+def _take(stream, size):
+    check(size <= 2048)
+    data = stream.read(size)
+    check(len(data) == size)
+    return data
+
+
+def _read(stream, depth):
+    """Read the definite-length uWeave subset. Map keys are unsigned integers."""
+    check(depth > 0)
+    major, value = divmod(_take(stream, 1)[0], 32)
+    if major == 7:
+        check(value in (20, 21, 22))
+        return {20: False, 21: True, 22: None}[value]
+    check(value <= 27)
+    if value >= 24:
+        value = int.from_bytes(_take(stream, 1 << (value - 24)))
+    if major == 0:
+        return value
+    if major == 1:
+        return -1 - value
+    if major == 2:
+        return _take(stream, value)
+    if major == 3:
+        try:
+            return _take(stream, value).decode()
+        except UnicodeDecodeError:
+            raise ProtocolError("Invalid text") from None
+    check(value <= 64)
+    if major == 4:
+        return [_read(stream, depth - 1) for _ in range(value)]
+    check(major == 5)
+    result = {}
+    for _ in range(value):
+        key = _read(stream, depth - 1)
+        check(type(key) is int and key >= 0 and key not in result)
+        result[key] = _read(stream, depth - 1)
+    return result
+
+
 def decode(raw):
+    check(isinstance(raw, bytes) and len(raw) <= 2048)
     stream = io.BytesIO(raw)
-    decoder = CBORDecoder(
-        stream, max_depth=10, allow_duplicate_keys=False, allow_indefinite=False
-    )
-    result = decoder.decode()
+    result = _read(stream, 10)
     check(not stream.read())
     return result
 
@@ -64,9 +103,10 @@ def commitment(peer, code, private):
 
 def parse_token(token):
     check(isinstance(token, bytes) and 0 < len(token) <= 512)
-    stream = io.BytesIO(decode(token))
-    reader = CBORDecoder(stream, max_depth=4, allow_indefinite=False)
-    rules, tag = reader.decode(), reader.decode()
+    body = decode(token)
+    check(isinstance(body, bytes))
+    stream = io.BytesIO(body)
+    rules, tag = _read(stream, 4), _read(stream, 4)
     check(
         isinstance(rules, list)
         and len(rules) <= 16
@@ -87,7 +127,7 @@ class Owner:
 
 
 class Declined(ProtocolError):
-    def __init__(self, code):
+    def __init__(self, code: int) -> None:
         self.code = code
         super().__init__(f"Lock declined request ({code})")
 
@@ -103,7 +143,12 @@ def result(raw, expected):
     return msg[17]
 
 
-async def pair(link: Link, programming_code: str):
+async def pair(
+    link: Link,
+    programming_code: str,
+    *,
+    before_confirm: Callable[[], Awaitable[None]] | None = None,
+) -> Owner:
     """Perform one explicit owner pairing. Persist the result before reconnecting."""
     if not re.fullmatch("[0-9]{6}", programming_code):
         raise ValueError("Invalid programming code format")
@@ -112,12 +157,11 @@ async def pair(link: Link, programming_code: str):
     check(type(start[0]) is int and 0 <= start[0] <= 0xFFFFFFFF)
     public, key = commitment(start[1], programming_code, ECC.generate(curve="P-224"))
     clock = crypt(key, b"\0", dumps({0: int(time.time())}))
-    reply = result(
-        await link.exchange(
-            dumps({1: 3, 2: 3, 16: {0: start[0], 1: public, 2: clock}})
-        ),
-        3,
-    )
+    confirm = dumps({1: 3, 2: 3, 16: {0: start[0], 1: public, 2: clock}})
+    # A lost confirmation reply can strand the owner credentials on the lock.
+    if before_confirm is not None:
+        await before_confirm()
+    reply = result(await link.exchange(confirm), 3)
     tokens = decode(crypt(key, b"\1", reply[0], opening=True))
     return Owner(tokens[0], tokens[1])
 
@@ -130,7 +174,7 @@ class Session:
         self._lock = asyncio.Lock()
         self._started = False
 
-    async def authenticate(self, owner: Owner):
+    async def authenticate(self, owner: Owner) -> None:
         check(not self._started)
         self._started = True
         client = secrets.token_bytes(12)
