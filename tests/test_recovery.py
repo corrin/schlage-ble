@@ -94,6 +94,17 @@ async def test_restore():
     assert len(sim.writes) == 2
 
 
+async def test_restore_case_variants():
+    sim = Sim()
+    sim.rows = [
+        {0: bytes([n]) * 16, 1: name, 2: n, 5: 0}
+        for n, name in enumerate(("Guest", "guest"), 1)
+    ]
+    users = [{"name": "Resident", "code": "0501", "enabled": True}]
+    await restore(Lock(sim), users, remove_defaults=["0001", "0002"])
+    assert [row[1] for row in sim.rows] == ["Resident"]
+
+
 async def test_defaults_last():
     sim = Sim()
     lock = Lock(sim)

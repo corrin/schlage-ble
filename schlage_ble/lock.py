@@ -97,7 +97,7 @@ class Lock:
     async def _state(self) -> State:
         attrs = (await self.session.rpc(6, 3))[1][0][0][1]
         bolt = attrs.get(0)
-        check(type(bolt) is int)
+        check(0 not in attrs or type(bolt) is int)
         battery = attrs.get(21)
         if type(battery) is not int or not 0 <= battery <= 100:
             battery = None
@@ -210,15 +210,13 @@ class Lock:
         async with self._gate:
             check((await self.session.rpc(8, 4, {0: 5, 1: 15}))[17] == 4)
             codes = await self._codes()
-            matches = [
-                c
-                for c in codes
-                if c.name.casefold() == name.casefold() or c.digits == digits
-            ]
-            check(all(c.name == name and c.digits == digits for c in matches))
-            found = matches[0] if matches else None
-            if operation != "add":
-                check(found)
+            found = next((c for c in codes if c.digits == digits), None)
+            if found:
+                check(found.name == name)
+            elif operation == "add":
+                check(all(c.name.casefold() != name.casefold() for c in codes))
+            else:
+                raise ProtocolError("Keypad entry not found")
             blocked = operation == "disable" or (
                 operation in {"verify", "add"} and disabled
             )

@@ -142,6 +142,16 @@ async def test_wrong_pin_length():
     s.rpc.assert_awaited_once()
 
 
+async def test_missing_bolt_position():
+    session = AsyncMock()
+    session.rpc.return_value = {1: {0: {0: {1: {21: 67}}}}}
+    lock = Lock(session)
+    assert (await lock.state()).locked is None
+    with pytest.raises(ProtocolError):
+        await lock.set_locked(False)
+    assert session.rpc.await_count == 2
+
+
 async def test_jammed():
     session = AsyncMock()
     session.rpc.return_value = {1: {0: {0: {1: {0: 2}}}}}
