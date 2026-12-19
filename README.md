@@ -10,7 +10,7 @@ PINs out of logs. Pair only an unpaired lock with physical access to the door.
 
 ## Pair a Schlage Sense BE479
 
-Keep the door open and have the mechanical key handy. Prepare the client
+Keep the door open. Prepare the client
 with the [six-digit programming code](https://www.schlage.com/content/dam/sch-us/documents/pdf/installation-manuals/Schlage-Sense-User-Guide-P516-991.pdf#page=4) before pairing.
 
 1. Tap the outside Schlage button and enter the programming code.
